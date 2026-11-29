@@ -120,7 +120,7 @@ function onFed() {
 <template>
   <div class="relative">
 
-    <PageHeader title="Сводка" :collapse="false" />
+    <PageHeader title="Сводка" />
 
     <div class="relative">
       <div class="flex items-baseline justify-between px-1 mt-4 mb-3">

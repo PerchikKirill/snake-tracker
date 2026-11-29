@@ -114,15 +114,14 @@ body {
   text-align: left;
 }
 .ios-row + .ios-row::before,
-.ios-list > * + * > .ios-row::before {
+.ios-list > * + * .ios-row::before {
   content: "";
   position: absolute;
   top: 0;
-  right: 0;
-  left: var(--sep-inset, 1rem);
+  left: 1rem;
+  right: 1rem;
   border-top: 0.5px solid var(--ui-border);
 }
-.ios-row.has-icon { --sep-inset: 3.75rem; }
 button.ios-row:active, a.ios-row:active { background: var(--ui-bg-elevated); }
 
 .ios-header {
