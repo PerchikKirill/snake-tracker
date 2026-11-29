@@ -13,76 +13,58 @@ const shedById = computed(() => new Map(store.sheds.value.map(s => [s.id, s])))
 function add() { editing.value = null; open.value = true }
 function edit(m: Measurement) { editing.value = m; open.value = true }
 async function remove(m: Measurement) {
-  if (await confirm.ask({ title: 'Удалить измерение?', description: `${fmtDate(m.date)}: ${fmtCm(m.lengthCm)}`, confirmLabel: 'Удалить', danger: true })) {
+  if (await confirm.ask({ title: `Измерение ${fmtCm(m.lengthCm)} от ${fmtDate(m.date)} будет удалено.`, confirmLabel: 'Удалить измерение', danger: true })) {
     await store.removeMeasurement(m.id)
   }
 }
 </script>
 
 <template>
-  <div class="space-y-3">
-    <PageHeader title="Рост">
-      <UButton icon="i-lucide-plus" size="xl" aria-label="Записать длину" @click="add" />
+  <div>
+    <PageHeader title="Рост" :back="{ to: '/browse', label: 'Назад' }">
+      <NavIconButton icon="i-ph-plus-bold" label="Записать длину" @click="add" />
     </PageHeader>
 
-    <EmptyState v-if="!stats.count" icon="i-lucide-ruler" text="Измерений пока нет. Длина вводится только вручную.">
-      <UButton label="Записать длину" icon="i-lucide-plus" @click="add" />
+    <EmptyState v-if="!stats.count" icon="i-ph-ruler-fill" title="Нет измерений" text="Длина вводится вручную, по вашим замерам.">
+      <UButton label="Записать длину" variant="soft" size="lg" @click="add" />
     </EmptyState>
 
     <template v-else>
-      <section class="card p-4 grid grid-cols-2 gap-y-4 gap-x-3">
-        <div>
-          <p class="text-xs text-muted">Последняя измеренная длина</p>
-          <p class="text-2xl font-bold tabular-nums">{{ fmtCm(stats.current!.lengthCm) }}</p>
-          <p class="text-xs text-muted">{{ fmtDate(stats.current!.date) }}</p>
+      <section class="ios-list p-4">
+        <p class="text-[0.8125rem] text-muted">Последняя измеренная длина</p>
+        <p class="text-[2.125rem] font-bold tabular leading-tight">{{ fmtCm(stats.current!.lengthCm) }}</p>
+        <p class="text-[0.9375rem] text-muted">
+          {{ fmtDate(stats.current!.date) }}<template v-if="stats.lastDelta !== null"> · <span :class="stats.lastDelta >= 0 ? 'text-primary' : ''">{{ fmtDelta(stats.lastDelta) }}</span> к предыдущему</template>
+        </p>
+        <div v-if="stats.count >= 2" class="mt-4 -mx-1">
+          <GrowthChart :measurements="store.measurements.value" tone="grow" />
         </div>
-        <div v-if="stats.previous">
-          <p class="text-xs text-muted">Предыдущее измерение</p>
-          <p class="text-2xl font-bold tabular-nums">{{ fmtCm(stats.previous.lengthCm) }}</p>
-          <p class="text-xs" :class="stats.lastDelta! >= 0 ? 'text-success' : 'text-muted'">Прирост: {{ fmtDelta(stats.lastDelta!) }}</p>
-        </div>
-        <div v-if="stats.count >= 2">
-          <p class="text-xs text-muted">Первая зафиксированная</p>
-          <p class="font-semibold tabular-nums">{{ fmtCm(stats.first!.lengthCm) }}</p>
-          <p class="text-xs text-muted">{{ fmtDate(stats.first!.date) }}</p>
-        </div>
-        <div v-if="stats.totalGain !== null">
-          <p class="text-xs text-muted">Общий прирост</p>
-          <p class="font-semibold tabular-nums">{{ fmtDelta(stats.totalGain) }}</p>
-          <p class="text-xs text-muted">за {{ daysWord(stats.spanDays!) }}</p>
-        </div>
-        <div v-if="stats.avgPerMonth !== null" class="col-span-2">
-          <p class="text-xs text-muted">Средний прирост за месяц</p>
-          <p class="font-semibold tabular-nums">{{ fmtDelta(stats.avgPerMonth) }}</p>
+      </section>
+      <p v-if="stats.count < 2" class="ios-footer">График появится после второго измерения.</p>
+
+      <section v-if="stats.count >= 2" class="mt-6">
+        <div class="ios-list">
+          <div class="ios-row"><span>Предыдущее</span><span class="ml-auto text-muted tabular">{{ fmtCm(stats.previous!.lengthCm) }}</span></div>
+          <div class="ios-row"><span>Первое</span><span class="ml-auto text-muted tabular">{{ fmtCm(stats.first!.lengthCm) }}</span></div>
+          <div class="ios-row"><span>Прирост за {{ daysWord(stats.spanDays!) }}</span><span class="ml-auto text-muted tabular">{{ fmtDelta(stats.totalGain!) }}</span></div>
+          <div v-if="stats.avgPerMonth !== null" class="ios-row"><span>В среднем за месяц</span><span class="ml-auto text-muted tabular">{{ fmtDelta(stats.avgPerMonth) }}</span></div>
         </div>
       </section>
 
-      <section v-if="stats.count >= 2" class="card p-3">
-        <GrowthChart :measurements="store.measurements.value" />
-      </section>
-      <p v-else class="text-sm text-muted px-1">График появится после второго измерения.</p>
-
-      <h2 class="text-sm font-semibold text-muted uppercase tracking-wider px-1 pt-2">История измерений</h2>
-      <ul class="card divide-y divide-default overflow-hidden">
-        <li v-for="m in store.measurementsSorted.value" :key="m.id" class="flex items-center gap-3 p-4">
-          <button class="flex-1 min-w-0 text-left" @click="edit(m)">
-            <div class="flex items-center gap-2">
-              <p class="font-semibold tabular-nums">{{ fmtCm(m.lengthCm) }}</p>
-              <UBadge v-if="deltaMap.get(m.id) != null" variant="soft" :color="deltaMap.get(m.id)! >= 0 ? 'success' : 'neutral'">
-                {{ fmtDelta(deltaMap.get(m.id)!) }}
-              </UBadge>
+      <section class="mt-6">
+        <p class="ios-header">Измерения</p>
+        <div class="ios-list">
+          <SwipeRow v-for="m in store.measurementsSorted.value" :key="m.id" @open="edit(m)" @action="remove(m)">
+            <div class="min-w-0 flex-1">
+              <p class="tabular">{{ fmtCm(m.lengthCm) }}<span v-if="deltaMap.get(m.id) != null" class="text-muted"> · {{ fmtDelta(deltaMap.get(m.id)!) }}</span></p>
+              <p class="text-[0.9375rem] text-muted truncate">
+                {{ fmtDate(m.date) }}<template v-if="m.sheddingId && shedById.get(m.sheddingId)"> · после линьки {{ fmtDate(shedById.get(m.sheddingId)!.startDate) }}</template><template v-if="m.notes"> · {{ m.notes }}</template>
+              </p>
             </div>
-            <p class="text-sm text-muted">{{ fmtDate(m.date) }}</p>
-            <p v-if="m.sheddingId && shedById.get(m.sheddingId)" class="text-xs text-info flex items-center gap-1">
-              <UIcon name="i-lucide-link" class="size-3" />
-              линька {{ fmtDate(shedById.get(m.sheddingId)!.startDate) }} – {{ shedById.get(m.sheddingId)!.endDate ? fmtDate(shedById.get(m.sheddingId)!.endDate!) : 'идёт' }}
-            </p>
-            <p v-if="m.notes" class="text-sm text-muted truncate">{{ m.notes }}</p>
-          </button>
-          <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" size="lg" aria-label="Удалить" @click="remove(m)" />
-        </li>
-      </ul>
-      <p class="text-xs text-dimmed px-1">Измерение длины змеи имеет погрешность. Приложение не делает выводов о здоровье.</p>
+          </SwipeRow>
+        </div>
+        <p class="ios-footer">У измерений длины есть погрешность. Приложение не делает выводов о здоровье.</p>
+      </section>
     </template>
 
     <MeasurementModal v-model:open="open" :measurement="editing" />

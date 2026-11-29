@@ -5,23 +5,69 @@ const confirm = useConfirm()
 
 const feedOpen = ref(false)
 const measureOpen = ref(false)
-const shedEndOpen = ref(false)
-const shedStartOpen = ref(false)
+const shedSheet = ref<'start' | 'end' | null>(null)
+const shedDate = ref('')
 const nameOpen = ref(false)
 const nameDraft = ref('')
-const shedDate = ref('')
 
 const st = computed(() => store.status.value)
 const shedding = computed(() => !!store.activeShed.value)
 const growth = computed(() => growthStats(store.measurements.value))
 const prefs = computed(() => store.settings.value.reminderPreferences)
+const interval = computed(() => store.settings.value.feedingIntervalDays)
 
-/** In-app reminders (shown while the app is open). */
+// ----- Feeding card
+const feed = computed(() => {
+  const s = st.value
+  const n = s.daysLeft ?? 0
+  switch (s.state) {
+    case 'no-data': return { meta: undefined, big: 'Нет данных', unit: '', sub: 'Отметьте последнее кормление' }
+    case 'soon': return { meta: fmtDate(s.nextDate!), big: String(n), unit: plural(n, 'день', 'дня', 'дней'), sub: 'до кормления' }
+    case 'feed-now': return { meta: n === 0 ? 'Сегодня' : fmtDate(s.nextDate!), big: 'Можно кормить', unit: '', sub: n === 0 ? 'плановый день' : `план был ${daysWord(-n)} назад` }
+    case 'shedding': return { meta: fmtDate(s.nextDate!), big: 'В линьке', unit: '', sub: 'не кормите до окончания' }
+    case 'postponed': return { meta: 'Отложено', big: 'Пауза', unit: '', sub: 'кормление отложено из‑за линьки' }
+    case 'shed-ended': return { meta: 'Отложено', big: 'Линька завершилась', unit: '', sub: 'отметьте кормление, когда покормите' }
+  }
+})
+
+// ----- Shed card
+const doneSheds = computed(() => store.shedsSorted.value.filter(s => s.endDate))
+const shed = computed(() => {
+  const a = store.activeShed.value
+  if (a) return { meta: `с ${fmtDate(a.startDate)}`, big: String(shedDurationDays(a, store.now.value) + 1), unit: '-й день', sub: 'линька идёт' }
+  const last = doneSheds.value[0]
+  if (!last) return { meta: undefined, big: 'Не было', unit: '', sub: 'отметьте начало линьки' }
+  const ago = dayDiff(last.endDate!, store.now.value)
+  return { meta: fmtDate(last.endDate!), big: String(ago), unit: plural(ago, 'день', 'дня', 'дней'), sub: 'с последней линьки' }
+})
+const shedBars = computed(() => doneSheds.value.slice(0, 6).reverse().map(s => shedDurationDays(s)))
+
+// ----- Growth card
+const growthBars = computed(() => {
+  const list = sortMeasurements(store.measurements.value).slice(-6).map(m => m.lengthCm)
+  if (list.length < 2) return []
+  const base = Math.min(...list) * 0.92
+  return list.map(v => v - base)
+})
+
+// ----- Backup card
+const backupDays = computed(() => daysSinceExport(store.backupState.value, store.now.value))
+
+// ----- Highlights (facts only, no health conclusions)
+const feedGaps = computed(() => {
+  const asc = [...store.feedingsSorted.value].reverse()
+  const gaps = asc.slice(1).map((f, i) => ({ days: dayDiff(asc[i]!.date, f.date), date: f.date }))
+  return gaps.slice(-7)
+})
+const feedAvg = computed(() => feedGaps.value.length ? Math.round(feedGaps.value.reduce((a, g) => a + g.days, 0) / feedGaps.value.length) : null)
+const shedAvg = computed(() => doneSheds.value.length >= 2 ? Math.round(doneSheds.value.slice(0, 6).reduce((a, s) => a + shedDurationDays(s), 0) / Math.min(6, doneSheds.value.length)) : null)
+const shortDate = (d: string) => parseDate(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'numeric' })
+
+/** In-app reminders while the app is open (never during a shed). */
 const reminder = computed(() => {
   const s = st.value
-  if (s.state === 'soon' && s.daysLeft === 1 && prefs.value.dayBefore) return { icon: 'i-lucide-bell', text: 'Завтра плановое кормление' }
-  if (s.state === 'feed-now' && s.daysLeft === 0 && prefs.value.dayOf) return { icon: 'i-lucide-bell-ring', text: 'Сегодня день кормления' }
-  if (s.state === 'shed-ended' && prefs.value.shedEnded) return { icon: 'i-lucide-calendar-check', text: 'Линька закончилась — проверьте график кормления' }
+  if (s.state === 'soon' && s.daysLeft === 1 && prefs.value.dayBefore) return 'Завтра плановое кормление'
+  if (s.state === 'feed-now' && s.daysLeft === 0 && prefs.value.dayOf) return 'Сегодня день кормления'
   return null
 })
 
@@ -30,46 +76,36 @@ function openName() {
   nameOpen.value = true
 }
 async function saveName() {
+  if (!nameDraft.value.trim()) return
   await store.renamePet(nameDraft.value)
   nameOpen.value = false
 }
 
 async function onFeed() {
-  if (shedding.value) {
-    const ok = await confirm.ask({ title: 'Змея в линьке', description: 'Обычно во время линьки не кормят. Всё равно записать кормление?', confirmLabel: 'Записать' })
-    if (!ok) return
-  }
+  if (shedding.value && !await confirm.ask({ title: 'Змея в линьке. Обычно в это время не кормят.', confirmLabel: 'Всё равно записать' })) return
   feedOpen.value = true
 }
 
-function openShedStart() {
+function openShed(kind: 'start' | 'end') {
   shedDate.value = toLocalInput(new Date())
-  shedStartOpen.value = true
+  shedSheet.value = kind
 }
-async function startShed() {
-  try {
-    await store.startShed(fromLocalInput(shedDate.value))
-    shedStartOpen.value = false
-    toast.add({ title: 'Линька началась', description: 'Напоминания о кормлении приостановлены.', icon: 'i-lucide-sparkles', color: 'info' })
-  } catch (e) {
-    toast.add({ title: (e as Error).message, color: 'error' })
-  }
-}
+const shedOpen = computed({ get: () => shedSheet.value !== null, set: (v) => { if (!v) shedSheet.value = null } })
 
-function openShedEnd() {
-  shedDate.value = toLocalInput(new Date())
-  shedEndOpen.value = true
-}
-async function endShed() {
+async function submitShed() {
   try {
-    await store.endShed(fromLocalInput(shedDate.value))
-    shedEndOpen.value = false
-    const s = store.status.value
-    if (s.state === 'shed-ended') {
-      toast.add({ title: 'Линька завершилась', description: 'Плановое кормление отложено. Отметьте кормление, когда покормите змею.', icon: 'i-lucide-bell-ring', color: 'warning', duration: 8000 })
+    if (shedSheet.value === 'start') {
+      await store.startShed(fromLocalInput(shedDate.value))
+      toast.add({ title: 'Линька началась', description: 'Напоминания о кормлении приостановлены.', color: 'info' })
     } else {
-      toast.add({ title: 'Линька завершилась', description: s.nextDate ? `График сохранён: кормление ${fmtDate(s.nextDate)}.` : undefined, icon: 'i-lucide-check', color: 'success' })
+      await store.endShed(fromLocalInput(shedDate.value))
+      const s = store.status.value
+      // "After shed" reminder setting controls this notice
+      if (prefs.value.shedEnded) toast.add(s.state === 'shed-ended'
+        ? { title: 'Линька завершилась', description: 'Плановое кормление отложено. Отметьте кормление, когда покормите змею.', color: 'warning', duration: 8000 }
+        : { title: 'Линька завершилась', description: s.nextDate ? `График сохранён: кормление ${fmtDate(s.nextDate)}.` : undefined, color: 'success' })
     }
+    shedSheet.value = null
   } catch (e) {
     toast.add({ title: (e as Error).message, color: 'error' })
   }
@@ -77,96 +113,169 @@ async function endShed() {
 
 function onFed() {
   const next = store.status.value.nextDate
-  toast.add({ title: 'Кормление записано', description: next ? `Следующее — ${fmtDate(next)}` : undefined, icon: 'i-lucide-check', color: 'success' })
+  toast.add({ title: 'Кормление записано', description: next ? `Следующее — ${fmtDate(next)}` : undefined, color: 'success' })
 }
 </script>
 
 <template>
-  <div class="space-y-4">
-    <PageHeader title="Snake Tracker">
-      <UButton to="/settings" icon="i-lucide-settings" color="neutral" variant="ghost" size="xl" aria-label="Настройки" />
-    </PageHeader>
+  <div class="relative">
 
-    <!-- Pet -->
-    <button class="card w-full flex items-center gap-3 p-4 text-left active:scale-[0.99] transition" @click="openName">
-      <div class="size-12 rounded-2xl bg-primary/15 grid place-items-center shrink-0">
-        <UIcon name="i-lucide-worm" class="size-7 text-primary" />
+    <PageHeader title="Сводка" :collapse="false" />
+
+    <div class="relative">
+      <div class="flex items-baseline justify-between px-1 mt-4 mb-3">
+        <h2 class="text-[1.375rem] font-bold truncate">{{ store.pet.value.name }}</h2>
+        <button class="text-primary text-[1.0625rem] min-h-11 pl-3 active:opacity-50" @click="openName">Изменить</button>
       </div>
-      <div class="min-w-0 flex-1">
-        <p class="text-lg font-semibold truncate">{{ store.pet.value.name }}</p>
-        <p class="text-sm text-muted">{{ store.pet.value.species }}</p>
+
+      <div v-if="reminder" class="h-card mb-3 !py-3 flex items-center gap-2.5">
+        <UIcon name="i-ph-bell-fill" class="size-5 text-[#ff9f0a]" />
+        <span class="font-semibold">{{ reminder }}</span>
       </div>
-      <UIcon name="i-lucide-pencil" class="size-4 text-muted" />
-    </button>
 
-    <UAlert v-if="reminder" :icon="reminder.icon" color="warning" variant="subtle" :title="reminder.text" />
+      <div class="space-y-3">
+        <!-- Feeding -->
+        <HCard icon="i-ph-fork-knife-fill" label="Кормление" color="var(--c-feed)" :meta="feed.meta" to="/feedings">
+          <p>
+            <span class="big-num" :class="{ '!text-[1.625rem]': feed.big.length > 4 }">{{ feed.big }}</span><span v-if="feed.unit" class="big-unit">{{ feed.unit }}</span>
+          </p>
+          <p class="text-[0.9375rem] text-muted mt-0.5">{{ feed.sub }}</p>
+          <template #viz><CycleRing compact /></template>
+          <template #action>
+            <button class="pill-btn" :class="shedding ? 'pill-tint' : 'pill-fill'" style="--pill-c: var(--c-feed)" @click="onFeed">
+              <UIcon name="i-ph-fork-knife-fill" class="size-5" /> Покормил
+            </button>
+          </template>
+        </HCard>
 
-    <StatusCard />
+        <!-- Shed -->
+        <HCard icon="i-ph-sparkle-fill" label="Линька" color="var(--c-shed)" :meta="shed.meta" to="/sheds">
+          <p><span class="big-num">{{ shed.big }}</span><span v-if="shed.unit" class="big-unit">{{ shed.unit }}</span></p>
+          <p class="text-[0.9375rem] text-muted mt-0.5">{{ shed.sub }}</p>
+          <template v-if="shedBars.length >= 2" #viz><MiniBars :values="shedBars" color="var(--c-shed)" /></template>
+          <template #action>
+            <button class="pill-btn pill-tint" style="--pill-c: var(--c-shed)" @click="openShed(shedding ? 'end' : 'start')">
+              {{ shedding ? 'Линька завершилась' : 'Началась линька' }}
+            </button>
+          </template>
+        </HCard>
 
-    <!-- Length -->
-    <NuxtLink to="/growth" class="card flex items-center gap-3 p-4">
-      <UIcon name="i-lucide-ruler" class="size-6 text-primary shrink-0" />
-      <div class="flex-1 min-w-0">
-        <p class="text-xs text-muted">Последняя измеренная длина</p>
-        <p class="font-semibold">{{ growth.current ? fmtCm(growth.current.lengthCm) : 'Нет измерений' }}
-          <span v-if="growth.current" class="text-xs text-muted font-normal">· {{ fmtDate(growth.current.date) }}</span>
-        </p>
+        <!-- Growth -->
+        <HCard icon="i-ph-ruler-fill" label="Длина" color="var(--c-grow)" :meta="growth.current ? fmtDate(growth.current.date) : undefined" to="/growth">
+          <template v-if="growth.current">
+            <p><span class="big-num">{{ fmtCm(growth.current.lengthCm).replace(' см', '') }}</span><span class="big-unit">см</span></p>
+            <p class="text-[0.9375rem] text-muted mt-0.5">{{ growth.lastDelta !== null ? `${fmtDelta(growth.lastDelta)} к предыдущему` : 'первое измерение' }}</p>
+          </template>
+          <template v-else>
+            <p class="big-num">Нет данных</p>
+            <p class="text-[0.9375rem] text-muted mt-0.5">длина вводится вручную</p>
+          </template>
+          <template v-if="growthBars.length" #viz><MiniBars :values="growthBars" color="var(--c-grow)" /></template>
+          <template #action>
+            <button class="pill-btn pill-tint" style="--pill-c: var(--c-grow)" @click="measureOpen = true">Записать длину</button>
+          </template>
+        </HCard>
+
+        <!-- Backup -->
+        <HCard icon="i-ph-cloud-arrow-up-fill" label="Резервная копия" color="var(--c-care)" to="/settings" :meta="store.backupState.value.lastExportAt ? fmtDate(store.backupState.value.lastExportAt) : undefined">
+          <p v-if="backupDays !== null"><span class="big-num">{{ backupDays }}</span><span class="big-unit">{{ plural(backupDays, 'день', 'дня', 'дней') }} назад</span></p>
+          <p v-else class="big-num !text-[1.625rem]">Не создавалась</p>
+          <p class="text-[0.9375rem] text-muted mt-0.5">раз в месяц — в Telegram</p>
+        </HCard>
       </div>
-      <UBadge v-if="growth.lastDelta !== null" :color="growth.lastDelta >= 0 ? 'success' : 'neutral'" variant="soft" size="lg">
-        {{ fmtDelta(growth.lastDelta) }}
-      </UBadge>
-      <UIcon name="i-lucide-chevron-right" class="size-5 text-muted" />
-    </NuxtLink>
 
-    <!-- Actions -->
-    <div class="grid grid-cols-2 gap-3 pt-1">
-      <UButton
-        size="xl" class="col-span-2 justify-center py-4 text-lg rounded-2xl" icon="i-lucide-utensils"
-        :color="shedding ? 'neutral' : 'primary'" :variant="shedding ? 'soft' : 'solid'" label="Покормил" @click="onFeed"
-      />
-      <UButton
-        v-if="!shedding" size="xl" class="col-span-2 justify-center py-3.5 rounded-2xl" icon="i-lucide-sparkles"
-        color="info" variant="soft" label="Началась линька" @click="openShedStart"
-      />
-      <UButton
-        v-else size="xl" class="col-span-2 justify-center py-3.5 rounded-2xl" icon="i-lucide-circle-check"
-        color="info" label="Линька завершилась" @click="openShedEnd"
-      />
-      <UButton size="xl" class="col-span-2 justify-center py-3.5 rounded-2xl" icon="i-lucide-ruler" color="neutral" variant="soft" label="Записать длину" @click="measureOpen = true" />
+      <!-- Highlights -->
+      <template v-if="feedGaps.length >= 2 || growth.count >= 2 || shedAvg !== null">
+        <h2 class="h-section">Подборки</h2>
+        <div class="space-y-3">
+          <NuxtLink v-if="feedGaps.length >= 2" to="/feedings" class="h-card">
+            <div class="flex items-center gap-1.5">
+              <UIcon name="i-ph-fork-knife-fill" class="size-[1.125rem]" style="color: var(--c-feed)" />
+              <span class="font-semibold text-[0.9375rem]" style="color: var(--c-feed)">Кормление</span>
+              <UIcon name="i-ph-caret-right-bold" class="size-3.5 text-[var(--ui-bg-accented)] ml-auto" />
+            </div>
+            <p class="text-[1.1875rem] font-semibold leading-snug mt-2">
+              В среднем {{ store.pet.value.name }} ест раз в {{ daysWord(feedAvg!) }}, по плану — раз в {{ interval }}.
+            </p>
+            <div class="border-t-[0.5px] border-[var(--ui-border)] my-4" />
+            <div class="flex items-end justify-between gap-4">
+              <div>
+                <p class="text-[0.9375rem] font-semibold text-muted">Интервал</p>
+                <p><span class="big-num">{{ feedAvg }}</span><span class="big-unit">дн.</span></p>
+              </div>
+              <MiniBars :values="feedGaps.map(g => g.days)" :labels="feedGaps.map(g => shortDate(g.date))" :ref-value="interval" color="var(--c-feed)" :width="210" :height="120" />
+            </div>
+          </NuxtLink>
+
+          <NuxtLink v-if="growth.count >= 2" to="/growth" class="h-card">
+            <div class="flex items-center gap-1.5">
+              <UIcon name="i-ph-ruler-fill" class="size-[1.125rem]" style="color: var(--c-grow)" />
+              <span class="font-semibold text-[0.9375rem]" style="color: var(--c-grow)">Длина</span>
+              <UIcon name="i-ph-caret-right-bold" class="size-3.5 text-[var(--ui-bg-accented)] ml-auto" />
+            </div>
+            <p class="text-[1.1875rem] font-semibold leading-snug mt-2">
+              За {{ daysWord(growth.spanDays!) }} длина изменилась на {{ fmtDelta(growth.totalGain!) }}.
+            </p>
+            <div class="border-t-[0.5px] border-[var(--ui-border)] my-4" />
+            <div class="grid grid-cols-2 gap-3 mb-2">
+              <div>
+                <p class="text-[0.9375rem] font-semibold" style="color: var(--c-grow)">● Сейчас</p>
+                <p><span class="big-num" style="color: var(--c-grow)">{{ fmtCm(growth.current!.lengthCm).replace(' см', '') }}</span><span class="big-unit" style="color: var(--c-grow)">см</span></p>
+              </div>
+              <div>
+                <p class="text-[0.9375rem] font-semibold text-muted">● Первое</p>
+                <p><span class="big-num text-muted">{{ fmtCm(growth.first!.lengthCm).replace(' см', '') }}</span><span class="big-unit">см</span></p>
+              </div>
+            </div>
+            <GrowthChart :measurements="store.measurements.value" tone="grow" />
+          </NuxtLink>
+
+          <NuxtLink v-if="shedAvg !== null" to="/sheds" class="h-card">
+            <div class="flex items-center gap-1.5">
+              <UIcon name="i-ph-sparkle-fill" class="size-[1.125rem]" style="color: var(--c-shed)" />
+              <span class="font-semibold text-[0.9375rem]" style="color: var(--c-shed)">Линька</span>
+              <UIcon name="i-ph-caret-right-bold" class="size-3.5 text-[var(--ui-bg-accented)] ml-auto" />
+            </div>
+            <p class="text-[1.1875rem] font-semibold leading-snug mt-2">Последние линьки длились в среднем {{ daysWord(shedAvg) }}.</p>
+            <div class="border-t-[0.5px] border-[var(--ui-border)] my-4" />
+            <MiniBars
+              :values="shedBars" :labels="doneSheds.slice(0, 6).reverse().map(s => shortDate(s.startDate))"
+              :ref-value="shedAvg" color="var(--c-shed)" :width="300" :height="110"
+            />
+          </NuxtLink>
+        </div>
+      </template>
     </div>
 
     <FeedingModal v-model:open="feedOpen" @saved="onFed" />
     <MeasurementModal v-model:open="measureOpen" />
 
-    <UModal v-model:open="shedStartOpen" title="Началась линька" description="Напоминания о кормлении будут приостановлены.">
-      <template #body>
-        <UFormField label="Дата и время начала">
-          <UInput v-model="shedDate" type="datetime-local" size="xl" class="w-full" />
-        </UFormField>
-      </template>
-      <template #footer>
-        <UButton size="xl" block color="info" icon="i-lucide-sparkles" label="Начать линьку" :disabled="!shedDate" @click="startShed" />
-      </template>
-    </UModal>
+    <AppSheet
+      v-model:open="shedOpen"
+      :title="shedSheet === 'end' ? 'Линька завершилась' : 'Началась линька'"
+      :done-label="shedSheet === 'end' ? 'Завершить' : 'Начать'"
+      :done-disabled="!shedDate"
+      @done="submitShed"
+    >
+      <section>
+        <div class="ios-list">
+          <label class="ios-row">
+            <span>{{ shedSheet === 'end' ? 'Окончание' : 'Начало' }}</span>
+            <input v-model="shedDate" type="datetime-local" class="ios-input ml-auto">
+          </label>
+        </div>
+        <p class="ios-footer">
+          {{ shedSheet === 'end' ? 'Кормление не будет записано автоматически — отметьте его, когда покормите.' : 'Пока идёт линька, напоминания о кормлении не показываются.' }}
+        </p>
+      </section>
+    </AppSheet>
 
-    <UModal v-model:open="shedEndOpen" title="Линька завершилась" description="Кормление не будет записано автоматически.">
-      <template #body>
-        <UFormField label="Дата и время окончания">
-          <UInput v-model="shedDate" type="datetime-local" size="xl" class="w-full" />
-        </UFormField>
-      </template>
-      <template #footer>
-        <UButton size="xl" block color="info" icon="i-lucide-check" label="Завершить линьку" :disabled="!shedDate" @click="endShed" />
-      </template>
-    </UModal>
-
-    <UModal v-model:open="nameOpen" title="Имя питомца">
-      <template #body>
-        <UInput v-model="nameDraft" size="xl" class="w-full" maxlength="40" @keydown.enter="saveName" />
-      </template>
-      <template #footer>
-        <UButton size="xl" block label="Сохранить" :disabled="!nameDraft.trim()" @click="saveName" />
-      </template>
-    </UModal>
+    <AppSheet v-model:open="nameOpen" title="Имя питомца" :done-disabled="!nameDraft.trim()" @done="saveName">
+      <div class="ios-list">
+        <label class="ios-row">
+          <input v-model="nameDraft" maxlength="40" class="w-full bg-transparent outline-none text-[1.0625rem]" aria-label="Имя" @keydown.enter="saveName">
+        </label>
+      </div>
+    </AppSheet>
   </div>
 </template>

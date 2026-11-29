@@ -10,18 +10,18 @@ interface Item { key: string, kind: Kind, date: string, title: string, detail?: 
 const filter = ref<'all' | 'feeding' | 'shed' | 'measurement' | 'settings'>('all')
 const filters = [
   { value: 'all', label: 'Все' },
-  { value: 'feeding', label: 'Кормления' },
+  { value: 'feeding', label: 'Корм' },
   { value: 'shed', label: 'Линька' },
   { value: 'measurement', label: 'Рост' },
-  { value: 'settings', label: 'Настройки' }
+  { value: 'settings', label: 'Прочее' }
 ] as const
 
 const meta: Record<Kind, { icon: string, color: string }> = {
-  'feeding': { icon: 'i-lucide-utensils', color: 'text-primary bg-primary/10' },
-  'shed-start': { icon: 'i-lucide-sparkles', color: 'text-info bg-info/10' },
-  'shed-end': { icon: 'i-lucide-circle-check', color: 'text-info bg-info/10' },
-  'measurement': { icon: 'i-lucide-ruler', color: 'text-secondary bg-secondary/10' },
-  'settings': { icon: 'i-lucide-settings', color: 'text-muted bg-elevated' }
+  'feeding': { icon: 'i-ph-fork-knife-fill', color: 'bg-[var(--c-feed)]' },
+  'shed-start': { icon: 'i-ph-sparkle-fill', color: 'bg-[var(--c-shed)]' },
+  'shed-end': { icon: 'i-ph-check-circle-fill', color: 'bg-[var(--c-shed)]' },
+  'measurement': { icon: 'i-ph-ruler-fill', color: 'bg-[var(--c-grow)]' },
+  'settings': { icon: 'i-ph-gear-six-fill', color: 'bg-[#8e8e93]' }
 }
 
 const items = computed<Item[]>(() => {
@@ -67,44 +67,50 @@ async function open(i: Item) {
   if (i.kind === 'feeding') { feedRef.value = i.ref as Feeding; feedOpen.value = true }
   else if (i.kind.startsWith('shed')) { shedRef.value = i.ref as Shedding; shedOpen.value = true }
   else if (i.kind === 'measurement') { measureRef.value = i.ref as Measurement; measureOpen.value = true }
-  else if (i.eventId && await confirm.ask({ title: 'Удалить запись журнала?', description: i.title, confirmLabel: 'Удалить', danger: true })) {
+  else if (i.eventId && await confirm.ask({ title: `Удалить запись «${i.title}»?`, confirmLabel: 'Удалить запись', danger: true })) {
     await store.removeEvent(i.eventId)
   }
 }
 </script>
 
 <template>
-  <div class="space-y-3">
+  <div>
     <PageHeader title="Журнал" />
 
-    <div class="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 no-scrollbar">
-      <UButton
-        v-for="f in filters" :key="f.value" :label="f.label" size="md" class="rounded-full shrink-0"
-        :color="filter === f.value ? 'primary' : 'neutral'" :variant="filter === f.value ? 'solid' : 'soft'"
-        @click="filter = f.value"
-      />
-    </div>
+    <!-- iOS segmented control: Nuxt UI Tabs (Reka) with its sliding indicator -->
+    <UTabs
+      v-model="filter"
+      :items="filters.map(f => ({ label: f.label, value: f.value }))"
+      :content="false"
+      variant="pill"
+      color="neutral"
+      class="mb-5 w-full"
+      :ui="{
+        list: 'w-full p-0.5 rounded-[0.5625rem] bg-[var(--ui-bg-elevated)]',
+        indicator: 'inset-y-0.5 rounded-[0.4375rem] bg-[var(--ui-bg-muted)] dark:bg-[#636366] shadow-[0_3px_8px_rgba(0,0,0,0.12),0_3px_1px_rgba(0,0,0,0.04)] duration-300 ease-[cubic-bezier(0.34,1.3,0.5,1)]',
+        trigger: 'flex-1 justify-center min-h-8 px-1 text-[0.8125rem] font-medium rounded-[0.4375rem] data-[state=active]:text-[var(--ui-text)] data-[state=inactive]:text-[var(--ui-text-toned)]',
+        label: 'truncate'
+      }"
+    />
 
-    <EmptyState v-if="!items.length" icon="i-lucide-notebook-text" text="Событий пока нет" />
+    <EmptyState v-if="!items.length" icon="i-ph-notebook-fill" title="Событий пока нет" />
 
-    <section v-for="[month, list] in groups" :key="month" class="space-y-2">
-      <h2 class="text-sm font-semibold text-muted uppercase tracking-wider px-1 pt-2">{{ month }}</h2>
-      <ul class="card divide-y divide-default overflow-hidden">
-        <li v-for="i in list" :key="i.key">
-          <button class="w-full flex items-center gap-3 p-3.5 text-left" @click="open(i)">
-            <div class="size-10 rounded-xl grid place-items-center shrink-0" :class="meta[i.kind].color">
-              <UIcon :name="meta[i.kind].icon" class="size-5" />
-            </div>
+    <section v-for="[month, list] in groups" :key="month" class="mb-6">
+      <p class="ios-header">{{ month }}</p>
+      <div class="ios-list">
+        <div v-for="i in list" :key="i.key">
+          <button class="ios-row has-icon" @click="open(i)">
+            <span class="ios-tile" :class="meta[i.kind].color"><UIcon :name="meta[i.kind].icon" class="size-[1.125rem]" /></span>
             <div class="flex-1 min-w-0">
-              <p class="font-medium truncate">{{ i.title }}</p>
-              <p class="text-xs text-muted truncate">
+              <p class="truncate">{{ i.title }}</p>
+              <p class="text-[0.9375rem] text-muted truncate">
                 {{ showTime(i) ? fmtDateTime(i.date) : fmtDate(i.date) }}<template v-if="i.detail"> · {{ i.detail }}</template>
               </p>
             </div>
-            <UIcon :name="i.kind === 'settings' ? 'i-lucide-trash-2' : 'i-lucide-chevron-right'" class="size-4 text-dimmed" />
+            <UIcon v-if="i.kind !== 'settings'" name="i-lucide-chevron-right" class="size-4 text-[var(--ui-bg-accented)] shrink-0" />
           </button>
-        </li>
-      </ul>
+        </div>
+      </div>
     </section>
 
     <FeedingModal v-model:open="feedOpen" :feeding="feedRef" />
@@ -112,8 +118,3 @@ async function open(i: Item) {
     <MeasurementModal v-model:open="measureOpen" :measurement="measureRef" />
   </div>
 </template>
-
-<style scoped>
-.no-scrollbar { scrollbar-width: none; }
-.no-scrollbar::-webkit-scrollbar { display: none; }
-</style>

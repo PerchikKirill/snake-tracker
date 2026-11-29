@@ -125,3 +125,25 @@ describe('Тест 9: экспорт/импорт', () => {
     expect(() => validateBackup(JSON.parse(JSON.stringify(bad)))).toThrow(/активных/)
   })
 })
+
+import { isBackupDue, daysSinceExport } from '../app/utils/backupReminder'
+
+describe('Ежемесячный экспорт', () => {
+  const now = d('2026-12-01')
+  it('нет данных — не требуется', () => {
+    expect(isBackupDue({ lastExportAt: null, snoozedUntil: null }, false, now)).toBe(false)
+  })
+  it('есть данные, экспорта не было — требуется', () => {
+    expect(isBackupDue({ lastExportAt: null, snoozedUntil: null }, true, now)).toBe(true)
+  })
+  it('29 дней назад — ещё нет, 30 — пора', () => {
+    expect(isBackupDue({ lastExportAt: iso('2026-11-02'), snoozedUntil: null }, true, now)).toBe(false)
+    expect(isBackupDue({ lastExportAt: iso('2026-11-01'), snoozedUntil: null }, true, now)).toBe(true)
+    expect(daysSinceExport({ lastExportAt: iso('2026-11-01'), snoozedUntil: null }, now)).toBe(30)
+  })
+  it('«Напомнить завтра» откладывает до указанного момента', () => {
+    const st = { lastExportAt: null, snoozedUntil: new Date('2026-12-02T00:00:00').toISOString() }
+    expect(isBackupDue(st, true, now)).toBe(false)
+    expect(isBackupDue(st, true, d('2026-12-02'))).toBe(true)
+  })
+})

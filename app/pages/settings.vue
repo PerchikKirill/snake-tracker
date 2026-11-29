@@ -5,67 +5,51 @@ const store = useSnakeStore()
 const confirm = useConfirm()
 const toast = useToast()
 
+// iOS settings apply immediately; the stepper is debounced so one change = one journal entry
 const interval = ref(store.settings.value.feedingIntervalDays)
-const intervalValid = computed(() => Number.isInteger(interval.value) && interval.value >= 1 && interval.value <= 90)
-async function saveInterval() {
-  if (!intervalValid.value) return
-  await store.updateSettings({ feedingIntervalDays: interval.value })
-  toast.add({ title: 'Интервал сохранён', description: `Следующее кормление считается как последнее + ${daysWord(interval.value)}`, color: 'success', icon: 'i-lucide-check' })
+let intervalTimer: ReturnType<typeof setTimeout> | undefined
+function stepInterval(d: number) {
+  interval.value = Math.min(90, Math.max(1, interval.value + d))
+  clearTimeout(intervalTimer)
+  intervalTimer = setTimeout(() => {
+    if (interval.value !== store.settings.value.feedingIntervalDays) store.updateSettings({ feedingIntervalDays: interval.value })
+  }, 900)
 }
+onBeforeUnmount(() => {
+  clearTimeout(intervalTimer)
+  if (interval.value !== store.settings.value.feedingIntervalDays) store.updateSettings({ feedingIntervalDays: interval.value })
+})
 
 const prefs = computed(() => store.settings.value.reminderPreferences)
 function setPref(k: keyof typeof prefs.value, v: boolean) {
   store.updateSettings({ reminderPreferences: { ...prefs.value, [k]: v } })
 }
 
-const themeItems = [
-  { label: 'Как в системе', value: 'system', icon: 'i-lucide-monitor' },
-  { label: 'Светлая', value: 'light', icon: 'i-lucide-sun' },
-  { label: 'Тёмная', value: 'dark', icon: 'i-lucide-moon' }
-]
-const theme = computed({
-  get: () => store.settings.value.theme,
-  set: v => store.updateSettings({ theme: v })
-})
 
 // ----- calendar reminder (.ics) — works when the app is closed, via iOS Calendar
 const next = computed(() => store.status.value.nextDate)
-async function shareFile(name: string, type: string, content: string) {
-  const file = new File([content], name, { type })
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: name })
-      return
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return
-    }
-  }
-  const url = URL.createObjectURL(file)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
-}
 function addToCalendar() {
   if (!next.value) return
   shareFile(`feeding-${toDateInput(next.value)}.ics`, 'text/calendar', feedingIcs(store.pet.value.name, next.value, prefs.value.dayBefore, prefs.value.dayOf))
 }
 
 // ----- backup
+const exporting = ref(false)
+const shareSupported = ref(false)
+onMounted(() => { shareSupported.value = canShareFiles() })
+const lastExport = computed(() => store.backupState.value.lastExportAt)
+const sinceExport = computed(() => daysSinceExport(store.backupState.value, store.now.value))
 async function exportJson() {
+  exporting.value = true
   try {
-    await shareFile(`snake-tracker-${toDateInput(new Date())}.json`, 'application/json', store.exportData())
-    localStorage.setItem('lastBackup', new Date().toISOString())
-    lastBackup.value = localStorage.getItem('lastBackup')
+    const r = await store.exportBackup()
+    if (r === 'downloaded') toast.add({ title: 'Файл скачан', color: 'success', icon: 'i-lucide-check' })
   } catch (e) {
     toast.add({ title: 'Экспорт не удался', description: (e as Error).message, color: 'error' })
+  } finally {
+    exporting.value = false
   }
 }
-const lastBackup = ref<string | null>(null)
-onMounted(() => { try { lastBackup.value = localStorage.getItem('lastBackup') } catch {} })
 
 const fileInput = ref<HTMLInputElement>()
 async function onFile(e: Event) {
@@ -81,9 +65,9 @@ async function onFile(e: Event) {
     return
   }
   const ok = await confirm.ask({
-    title: 'Заменить все данные?',
-    description: `В копии: ${data.feedings.length} кормл., ${data.sheds.length} линек, ${data.measurements.length} измер. (питомец «${data.pet.name}»). Текущие данные будут полностью заменены. Сначала сделайте экспорт, если они нужны.`,
-    confirmLabel: 'Заменить',
+    title: `Заменить все данные копией «${data.pet.name}»?`,
+    description: `В копии ${data.feedings.length} кормл., ${data.sheds.length} линек, ${data.measurements.length} измер. Текущие данные будут удалены.`,
+    confirmLabel: 'Заменить данные',
     danger: true
   })
   if (!ok) return
@@ -93,7 +77,7 @@ async function onFile(e: Event) {
 }
 
 async function wipe() {
-  const ok = await confirm.ask({ title: 'Удалить все данные?', description: 'Все кормления, линьки, измерения и журнал будут удалены с устройства. Это нельзя отменить.', confirmLabel: 'Удалить всё', danger: true })
+  const ok = await confirm.ask({ title: 'Все кормления, линьки, измерения и журнал будут удалены с устройства. Это нельзя отменить.', confirmLabel: 'Удалить все данные', danger: true })
   if (!ok) return
   await store.wipe()
   interval.value = store.settings.value.feedingIntervalDays
@@ -107,93 +91,90 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <PageHeader title="Настройки">
-      <UButton to="/" icon="i-lucide-x" color="neutral" variant="ghost" size="xl" aria-label="Закрыть" />
-    </PageHeader>
+  <div>
+    <PageHeader title="Настройки" :back="{ to: '/browse', label: 'Назад' }" />
 
-    <section class="space-y-2">
-      <h2 class="text-sm font-semibold text-muted uppercase tracking-wider px-1">Кормление</h2>
-      <div class="card p-4 space-y-3">
-        <UFormField label="Интервал кормления, дней" description="Следующая дата = последнее фактическое кормление + интервал">
-          <div class="flex gap-2 mt-1">
-            <UInputNumber v-model="interval" :min="1" :max="90" size="xl" class="flex-1" />
-            <UButton size="xl" label="Сохранить" :disabled="!intervalValid || interval === store.settings.value.feedingIntervalDays" @click="saveInterval" />
+    <section class="mb-6">
+      <p class="ios-header">Кормление</p>
+      <div class="ios-list">
+        <div class="ios-row">
+          <span>Интервал</span>
+          <span class="ml-auto text-muted tabular">{{ daysWord(interval) }}</span>
+          <div class="flex rounded-[0.5rem] bg-[var(--ui-bg-elevated)] overflow-hidden">
+            <button class="w-12 h-8 grid place-items-center active:bg-[var(--ui-bg-accented)] disabled:opacity-35" :disabled="interval <= 1" aria-label="Уменьшить интервал" @click="stepInterval(-1)">
+              <UIcon name="i-lucide-minus" class="size-4" />
+            </button>
+            <span class="w-px my-1.5 bg-[var(--ui-border)]" />
+            <button class="w-12 h-8 grid place-items-center active:bg-[var(--ui-bg-accented)] disabled:opacity-35" :disabled="interval >= 90" aria-label="Увеличить интервал" @click="stepInterval(1)">
+              <UIcon name="i-ph-plus-bold" class="size-4" />
+            </button>
           </div>
-        </UFormField>
-      </div>
-    </section>
-
-    <section class="space-y-2">
-      <h2 class="text-sm font-semibold text-muted uppercase tracking-wider px-1">Напоминания</h2>
-      <div class="card divide-y divide-default">
-        <div class="flex items-center justify-between gap-3 p-4">
-          <span>За день до кормления</span>
-          <USwitch :model-value="prefs.dayBefore" size="lg" @update:model-value="setPref('dayBefore', $event)" />
-        </div>
-        <div class="flex items-center justify-between gap-3 p-4">
-          <span>В день кормления</span>
-          <USwitch :model-value="prefs.dayOf" size="lg" @update:model-value="setPref('dayOf', $event)" />
-        </div>
-        <div class="flex items-center justify-between gap-3 p-4">
-          <span>После окончания линьки</span>
-          <USwitch :model-value="prefs.shedEnded" size="lg" @update:model-value="setPref('shedEnded', $event)" />
-        </div>
-        <div class="p-4 space-y-3">
-          <p class="text-sm text-muted">
-            Напоминания показываются внутри приложения, когда оно открыто. Во время линьки напоминания о кормлении не показываются.
-          </p>
-          <p class="text-sm text-muted">
-            Push-уведомления при закрытом приложении на iOS требуют сервера, поэтому не используются.
-            Вместо них можно добавить плановое кормление в Календарь iPhone — с напоминанием накануне и в день кормления.
-          </p>
-          <UButton
-            block size="xl" color="neutral" variant="soft" icon="i-lucide-calendar-plus"
-            :disabled="!next || store.status.value.state === 'shedding' || store.status.value.state === 'postponed'"
-            :label="next ? `В Календарь: ${fmtDate(next)}` : 'В Календарь (нет даты)'"
-            @click="addToCalendar"
-          />
         </div>
       </div>
+      <p class="ios-footer">Следующая дата = последнее фактическое кормление + интервал.</p>
     </section>
 
-    <section class="space-y-2">
-      <h2 class="text-sm font-semibold text-muted uppercase tracking-wider px-1">Оформление</h2>
-      <div class="card p-2 grid grid-cols-3 gap-1">
-        <UButton
-          v-for="t in themeItems" :key="t.value" :icon="t.icon" :label="t.label" size="lg" class="flex-col py-3 text-xs"
-          :color="theme === t.value ? 'primary' : 'neutral'" :variant="theme === t.value ? 'soft' : 'ghost'"
-          @click="theme = t.value as any"
-        />
+    <section class="mb-6">
+      <p class="ios-header">Напоминания в приложении</p>
+      <div class="ios-list">
+        <label class="ios-row"><span>За день до кормления</span><USwitch class="ml-auto" :model-value="prefs.dayBefore" size="xl" @update:model-value="setPref('dayBefore', $event)" /></label>
+        <label class="ios-row"><span>В день кормления</span><USwitch class="ml-auto" :model-value="prefs.dayOf" size="xl" @update:model-value="setPref('dayOf', $event)" /></label>
+        <label class="ios-row"><span>После линьки</span><USwitch class="ml-auto" :model-value="prefs.shedEnded" size="xl" @update:model-value="setPref('shedEnded', $event)" /></label>
       </div>
+      <p class="ios-footer">Показываются, пока приложение открыто. Во время линьки напоминаний о кормлении нет.</p>
     </section>
 
-    <section class="space-y-2">
-      <h2 class="text-sm font-semibold text-muted uppercase tracking-wider px-1">Резервная копия</h2>
-      <div class="card p-4 space-y-3">
-        <p class="text-sm text-muted">
-          Данные хранятся только на этом iPhone. Удаление приложения с экрана «Домой» или очистка данных Safari сотрёт их.
-          Регулярно сохраняйте копию в «Файлы» или iCloud Drive.
-        </p>
-        <p class="text-sm" :class="lastBackup ? 'text-muted' : 'text-warning'">
-          {{ lastBackup ? `Последний экспорт: ${fmtDateTime(lastBackup)}` : 'Резервная копия ещё не создавалась' }}
-        </p>
-        <UButton block size="xl" icon="i-lucide-download" label="Экспорт в JSON" @click="exportJson" />
-        <UButton block size="xl" color="neutral" variant="soft" icon="i-lucide-upload" label="Импорт из JSON" @click="fileInput?.click()" />
-        <input ref="fileInput" type="file" accept="application/json,.json" class="hidden" @change="onFile">
+    <section class="mb-6">
+      <div class="ios-list">
+        <button
+          class="ios-row has-icon"
+          :disabled="!next || store.status.value.state === 'shedding' || store.status.value.state === 'postponed'"
+          @click="addToCalendar"
+        >
+          <span class="ios-tile bg-[#ff3b30]"><UIcon name="i-ph-calendar-plus-fill" class="size-[1.125rem]" /></span>
+          <span class="text-primary" :class="{ 'opacity-40': !next }">В Календарь</span>
+          <span class="ml-auto text-muted whitespace-nowrap">{{ next ? fmtDate(next) : "—" }}</span>
+        </button>
       </div>
+      <p class="ios-footer">
+        Push-уведомления при закрытом приложении на iOS требуют сервера, поэтому их нет.
+        Событие в Календаре напомнит накануне и в день кормления.
+      </p>
     </section>
 
-    <section class="space-y-2">
-      <h2 class="text-sm font-semibold text-muted uppercase tracking-wider px-1">Приложение</h2>
-      <div class="card p-4 space-y-3 text-sm text-muted">
-        <p class="flex items-center gap-2">
-          <UIcon name="i-lucide-smartphone" class="size-4" />
-          {{ standalone ? 'Установлено на экран «Домой»' : 'Открыто в браузере. Для установки: «Поделиться» → «На экран Домой».' }}
-        </p>
-        <p>Работает без интернета. Данные никуда не отправляются.</p>
+    <section class="mb-6">
+      <p class="ios-header">Резервная копия</p>
+      <div class="ios-list">
+        <button class="ios-row has-icon" :disabled="exporting" @click="exportJson">
+          <span class="ios-tile bg-[#0a84ff]"><UIcon :name="shareSupported ? 'i-ph-paper-plane-tilt-fill' : 'i-ph-download-simple-fill'" class="size-[1.125rem]" /></span>
+          <span class="text-primary">{{ shareSupported ? 'Отправить копию' : 'Скачать копию' }}</span>
+          <UIcon v-if="exporting" name="i-lucide-loader-circle" class="size-4 animate-spin ml-auto text-muted" />
+        </button>
+        <button class="ios-row has-icon" @click="fileInput?.click()">
+          <span class="ios-tile bg-[#8e8e93]"><UIcon name="i-ph-upload-simple-fill" class="size-[1.125rem]" /></span>
+          <span class="text-primary">Восстановить из файла</span>
+        </button>
       </div>
-      <UButton block size="xl" color="error" variant="ghost" icon="i-lucide-trash-2" label="Удалить все данные" @click="wipe" />
+      <p class="ios-footer" :class="{ '!text-[#c93400] dark:!text-[#ff9f0a]': !lastExport || store.backupDue.value }">
+        {{ lastExport ? `Последняя копия: ${fmtDateTime(lastExport)}${sinceExport ? ` (${daysWord(sinceExport)} назад)` : ''}.` : 'Копия ещё не создавалась.' }}
+        Данные есть только на этом iPhone — раз в месяц приложение попросит сохранить копию.
+        <template v-if="shareSupported">Выберите Telegram → «Избранное».</template>
+      </p>
+      <input ref="fileInput" type="file" accept="application/json,.json" class="hidden" @change="onFile">
     </section>
+
+    <section class="mb-6">
+      <div class="ios-list">
+        <div class="ios-row"><span>Установка</span><span class="ml-auto text-muted text-right">{{ standalone ? 'На экране «Домой»' : 'В браузере' }}</span></div>
+        <div class="ios-row"><span>Тема</span><span class="ml-auto text-muted">Как в системе</span></div>
+      </div>
+      <p class="ios-footer">
+        <template v-if="!standalone">Для установки: «Поделиться» → «На экран Домой». </template>Работает без интернета. Данные никуда не отправляются.
+      </p>
+    </section>
+
+    <div class="ios-list mb-6">
+      <button class="ios-row justify-center text-[var(--destructive)]" @click="wipe">Удалить все данные</button>
+    </div>
   </div>
 </template>

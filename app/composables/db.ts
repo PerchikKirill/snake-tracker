@@ -1,9 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { AppEvent, Feeding, Measurement, Pet, Settings, Shedding } from '~/utils/types'
+import type { AppEvent, BackupState, Feeding, Measurement, Pet, Settings, Shedding } from '~/utils/types'
 import type { BackupData } from '~/utils/backup'
 
 interface SnakeDB extends DBSchema {
-  meta: { key: string, value: Pet | Settings }
+  meta: { key: string, value: Pet | Settings | BackupState }
   feedings: { key: string, value: Feeding }
   sheds: { key: string, value: Shedding }
   measurements: { key: string, value: Measurement }
@@ -12,6 +12,8 @@ interface SnakeDB extends DBSchema {
 
 export type ListStore = 'feedings' | 'sheds' | 'measurements' | 'events'
 const LIST_STORES: ListStore[] = ['feedings', 'sheds', 'measurements', 'events']
+
+type MetaKey = 'pet' | 'settings' | 'backup'
 
 let dbPromise: Promise<IDBPDatabase<SnakeDB>> | null = null
 
@@ -34,10 +36,10 @@ export function getDb() {
 const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
 export const dbApi = {
-  async getMeta<T extends Pet | Settings>(key: 'pet' | 'settings'): Promise<T | undefined> {
+  async getMeta<T extends Pet | Settings | BackupState>(key: MetaKey): Promise<T | undefined> {
     return (await (await getDb()).get('meta', key)) as T | undefined
   },
-  async setMeta(key: 'pet' | 'settings', value: Pet | Settings) {
+  async setMeta(key: MetaKey, value: Pet | Settings | BackupState) {
     await (await getDb()).put('meta', plain(value), key)
   },
   async all<S extends ListStore>(store: S): Promise<SnakeDB[S]['value'][]> {
@@ -53,6 +55,8 @@ export const dbApi = {
   async replaceAll(data: BackupData) {
     const db = await getDb()
     const tx = db.transaction(['meta', ...LIST_STORES], 'readwrite')
+    // Export reminder state is about this device, not the data: keep it
+    const backupState = await tx.objectStore('meta').get('backup')
     await Promise.all([
       tx.objectStore('meta').clear(),
       ...LIST_STORES.map(s => tx.objectStore(s).clear())
@@ -61,6 +65,7 @@ export const dbApi = {
     await Promise.all([
       tx.objectStore('meta').put(v.pet, 'pet'),
       tx.objectStore('meta').put(v.settings, 'settings'),
+      ...(backupState ? [tx.objectStore('meta').put(backupState, 'backup')] : []),
       ...v.feedings.map(x => tx.objectStore('feedings').put(x)),
       ...v.sheds.map(x => tx.objectStore('sheds').put(x)),
       ...v.measurements.map(x => tx.objectStore('measurements').put(x)),

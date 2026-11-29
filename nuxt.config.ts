@@ -13,14 +13,14 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'ru' },
       title: 'Snake Tracker',
       meta: [
-        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' },
         { name: 'description', content: 'Дневник ухода за маисовым полозом' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
         { name: 'mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
         { name: 'apple-mobile-web-app-title', content: 'Snake Tracker' },
-        { name: 'theme-color', content: '#f4f1ea', media: '(prefers-color-scheme: light)' },
-        { name: 'theme-color', content: '#141813', media: '(prefers-color-scheme: dark)' }
+        { name: 'theme-color', content: '#f2f2f7', media: '(prefers-color-scheme: light)' },
+        { name: 'theme-color', content: '#000000', media: '(prefers-color-scheme: dark)' }
       ],
       link: [
         { rel: 'manifest', href: 'manifest.webmanifest' },
@@ -34,9 +34,11 @@ export default defineNuxtConfig({
   // Hash routing: GitHub Pages has no SPA fallback, and only index.html is ever requested
   router: { options: { hashMode: true } },
 
-  // Icons are bundled into the app: no Iconify API requests at runtime (offline)
+  // Icons: bundled into the static build (offline, no Iconify API).
+  // In `nuxt dev` the client bundle isn't generated, so icons come from the local dev server instead.
   icon: {
-    provider: 'none',
+    provider: process.env.NODE_ENV === 'production' ? 'none' : 'server',
+    serverBundle: 'local',
     clientBundle: { scan: true }
   },
 
@@ -55,7 +57,7 @@ export default defineNuxtConfig({
       scope: './',
       display: 'standalone',
       orientation: 'portrait',
-      background_color: '#f4f1ea',
+      background_color: '#f2f2f7',
       theme_color: '#3f6b3a',
       icons: [
         { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },

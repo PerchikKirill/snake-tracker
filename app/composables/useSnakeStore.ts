@@ -2,11 +2,13 @@ import { computed, ref, shallowRef } from 'vue'
 import { dbApi } from './db'
 import {
   DEFAULT_SETTINGS, uid,
-  type AppEvent, type Feeding, type Measurement, type Pet, type Settings, type Shedding
+  type AppEvent, type BackupState, type Feeding, type Measurement, type Pet, type Settings, type Shedding
 } from '~/utils/types'
 import { computeFeedStatus, activeShedOf, nextFeedingDate } from '~/utils/feedingStatus'
 import { makeBackup, validateBackup, type BackupData } from '~/utils/backup'
-import { parseDate, toDateInput } from '~/utils/dates'
+import { addDays, parseDate, toDateInput } from '~/utils/dates'
+import { isBackupDue } from '~/utils/backupReminder'
+import { shareFile, type ShareResult } from '~/utils/share'
 
 const DEFAULT_PET = (): Pet => ({ id: 'pet', name: 'Полоз', species: 'Маисовый полоз', createdAt: new Date().toISOString() })
 
@@ -19,6 +21,7 @@ const feedings = ref<Feeding[]>([])
 const sheds = ref<Shedding[]>([])
 const measurements = ref<Measurement[]>([])
 const events = ref<AppEvent[]>([])
+const backupState = ref<BackupState>({ lastExportAt: null, snoozedUntil: null })
 /** Ticks every minute so day-based statuses roll over while the app stays open. */
 const now = shallowRef(new Date())
 let initPromise: Promise<void> | null = null
@@ -42,10 +45,12 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 async function load() {
-  const [p, s, f, sh, m, ev] = await Promise.all([
+  const [p, s, f, sh, m, ev, bk] = await Promise.all([
     dbApi.getMeta<Pet>('pet'), dbApi.getMeta<Settings>('settings'),
-    dbApi.all('feedings'), dbApi.all('sheds'), dbApi.all('measurements'), dbApi.all('events')
+    dbApi.all('feedings'), dbApi.all('sheds'), dbApi.all('measurements'), dbApi.all('events'),
+    dbApi.getMeta<BackupState>('backup')
   ])
+  backupState.value = { lastExportAt: bk?.lastExportAt ?? null, snoozedUntil: bk?.snoozedUntil ?? null }
   if (!p) await dbApi.setMeta('pet', pet.value)
   else pet.value = p
   if (!s) await dbApi.setMeta('settings', settings.value)
@@ -74,10 +79,21 @@ export function useSnakeStore() {
   const feedingsSorted = computed(() => [...feedings.value].sort(byDateDesc(f => f.date)))
   const shedsSorted = computed(() => [...sheds.value].sort(byDateDesc(s => s.startDate)))
   const measurementsSorted = computed(() => [...measurements.value].sort(byDateDesc(m => m.date)))
+  const hasData = computed(() => feedings.value.length + sheds.value.length + measurements.value.length > 0)
+  const backupDue = computed(() => isBackupDue(backupState.value, hasData.value, now.value))
+
+  function exportData(): string {
+    const data: BackupData = {
+      pet: pet.value, settings: settings.value,
+      feedings: feedings.value, sheds: sheds.value, measurements: measurements.value, events: events.value
+    }
+    return JSON.stringify(makeBackup(JSON.parse(JSON.stringify(data))), null, 2)
+  }
 
   return {
     ready, error, pet, settings, feedings, sheds, measurements, events, now,
     status, activeShed, feedingsSorted, shedsSorted, measurementsSorted,
+    backupState, backupDue, hasData,
 
     init() {
       if (!initPromise) {
@@ -180,12 +196,25 @@ export function useSnakeStore() {
     },
 
     // ----- backup
-    exportData(): string {
-      const data: BackupData = {
-        pet: pet.value, settings: settings.value,
-        feedings: feedings.value, sheds: sheds.value, measurements: measurements.value, events: events.value
+    exportData,
+    /**
+     * Shares the backup via the system share sheet (Telegram, Files…) or downloads it.
+     * The export counts as done only if the file actually left the app.
+     */
+    async exportBackup(): Promise<ShareResult> {
+      const result = await shareFile(`snake-tracker-${toDateInput(new Date())}.json`, 'application/json', exportData())
+      if (result !== 'cancelled') {
+        const v: BackupState = { lastExportAt: new Date().toISOString(), snoozedUntil: null }
+        await guard(() => dbApi.setMeta('backup', v))
+        backupState.value = v
       }
-      return JSON.stringify(makeBackup(JSON.parse(JSON.stringify(data))), null, 2)
+      return result
+    },
+    /** Postpone the monthly export reminder until tomorrow. */
+    async snoozeBackup() {
+      const v: BackupState = { ...backupState.value, snoozedUntil: addDays(new Date(), 1).toISOString() }
+      await guard(() => dbApi.setMeta('backup', v))
+      backupState.value = v
     },
     /** Parses and validates; returns the data without writing it. */
     parseBackup(text: string): BackupData {

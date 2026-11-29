@@ -2,49 +2,283 @@
 @import "@nuxt/ui";
 
 @theme static {
+  /* SF Pro on Apple devices; Dynamic Type via -apple-system-body below */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
 
-  --color-moss-50: #f3f7f1;
-  --color-moss-100: #e2ecdd;
-  --color-moss-200: #c5d9bc;
-  --color-moss-300: #9ebf91;
-  --color-moss-400: #76a066;
-  --color-moss-500: #568448;
-  --color-moss-600: #436a38;
-  --color-moss-700: #36542e;
-  --color-moss-800: #2d4428;
-  --color-moss-900: #263923;
-  --color-moss-950: #121f10;
+  /* Moss accent: the color of a terrarium, used only for primary actions and the feeding cycle */
+  --color-moss-50: #f1f7ee;
+  --color-moss-100: #dcecd5;
+  --color-moss-200: #bcdab0;
+  --color-moss-300: #98c587;
+  --color-moss-400: #7cc46a;
+  --color-moss-500: #4f8f43;
+  --color-moss-600: #3a7a30;
+  --color-moss-700: #2f6227;
+  --color-moss-800: #284e22;
+  --color-moss-900: #213f1d;
+  --color-moss-950: #0b1a08;
 }
 
+/*
+ * iOS system colors (grouped style).
+ * Contrast, light: accent #3a7a30 on #fff 5.24:1; secondary #6b6b70 on #fff ≈ 5.3:1.
+ * Contrast, dark:  accent #7cc46a on #1c1c1e 8.07:1; secondary #8d8d93 on #1c1c1e 5.16:1.
+ */
 :root {
-  --ui-bg: #f6f3ec;
-  --ui-bg-elevated: #ece7dc;
-  --ui-radius: 0.75rem;
+  --ui-primary: #3a7a30;
+  --ui-bg: #f2f2f7;               /* systemGroupedBackground */
+  --ui-bg-muted: #ffffff;         /* secondarySystemGroupedBackground (cells) */
+  --ui-bg-elevated: #e5e5ea;      /* systemGray5: filled gray buttons */
+  --ui-bg-accented: #d1d1d6;
+  --ui-text: #000000;
+  --ui-text-highlighted: #000000;
+  --ui-text-toned: #3c3c43;
+  --ui-text-muted: #6b6b70;
+  --ui-text-dimmed: #6b6b70;
+  --ui-border: rgba(60, 60, 67, 0.22);  /* separator */
+  --ui-border-muted: rgba(60, 60, 67, 0.12);
+  --ui-radius: 0.625rem;
+
+  --sheet-bg: #f2f2f7;
+  --bar-bg: rgba(249, 249, 249, 0.82);
+  --destructive: #d70015;
+  --ring-track: #e5e5ea;
+  --ring-shed: #0a66d6;
 }
 
 .dark {
-  --ui-bg: #121511;
-  --ui-bg-muted: #191d17;
-  --ui-bg-elevated: #20251d;
+  --ui-primary: #7cc46a;
+  --ui-bg: #000000;
+  --ui-bg-muted: #1c1c1e;
+  --ui-bg-elevated: #2c2c2e;
+  --ui-bg-accented: #3a3a3c;
+  --ui-text: #ffffff;
+  --ui-text-highlighted: #ffffff;
+  --ui-text-toned: #d1d1d6;
+  --ui-text-muted: #8d8d93;
+  --ui-text-dimmed: #8d8d93;
+  --ui-border: rgba(84, 84, 88, 0.65);
+  --ui-border-muted: rgba(84, 84, 88, 0.4);
+
+  --sheet-bg: #1c1c1e;
+  --bar-bg: rgba(22, 22, 23, 0.82);
+  --destructive: #ff453a;
+  --ring-track: #2c2c2e;
+  --ring-shed: #64a8ff;
+}
+
+
+html {
+  /* Respect the iOS text size setting (Dynamic Type) in Safari */
+  font: -apple-system-body;
+  font-family: var(--font-sans);
 }
 
 html, body {
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
+  -webkit-font-smoothing: antialiased;
+  /* keep the native iOS rubber-band and momentum scrolling */
+  -webkit-text-size-adjust: 100%;
+}
+
+/* iOS Safari zooms into fields with text under 16px: keep every field at 16px or more */
+input, textarea, select {
+  font-size: max(16px, 1em);
 }
 
 body {
   background: var(--ui-bg);
+  color: var(--ui-text);
+  font-size: 1.0625rem; /* 17pt body */
+  line-height: 1.35;
 }
 
-.safe-top { padding-top: max(env(safe-area-inset-top), 0.75rem); }
-.safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
+.safe-top { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 
-.card {
+/* ----- Inset grouped list */
+.ios-list {
   background: var(--ui-bg-muted);
-  border: 1px solid var(--ui-border);
-  border-radius: 1.25rem;
+  border-radius: 1rem;
+  overflow: hidden;
 }
-.dark .card { background: var(--ui-bg-muted); }
-:root:not(.dark) .card { background: #fffdf8; }
+.ios-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem; /* 44pt */
+  padding: 0.6875rem 1rem;
+  background: var(--ui-bg-muted);
+  width: 100%;
+  text-align: left;
+}
+.ios-row + .ios-row::before,
+.ios-list > * + * > .ios-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--sep-inset, 1rem);
+  border-top: 0.5px solid var(--ui-border);
+}
+.ios-row.has-icon { --sep-inset: 3.75rem; }
+button.ios-row:active, a.ios-row:active { background: var(--ui-bg-elevated); }
+
+.ios-header {
+  font-size: 0.8125rem; /* 13pt footnote */
+  color: var(--ui-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  padding: 0 1rem 0.375rem;
+}
+.ios-footer {
+  font-size: 0.8125rem;
+  color: var(--ui-text-muted);
+  padding: 0.375rem 1rem 0;
+}
+
+/* App icon tile next to a row, like Settings */
+.ios-tile {
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 0.4375rem;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* Form rows: label left, native control right */
+.ios-input {
+  background: transparent;
+  color: var(--ui-text-muted);
+  text-align: right;
+  font-size: 1.0625rem;
+  min-width: 0;
+  outline: none;
+}
+.ios-input:focus { color: var(--ui-text); }
+.ios-input::-webkit-date-and-time-value { text-align: right; }
+.ios-textarea {
+  width: 100%;
+  background: transparent;
+  font-size: 1.0625rem;
+  resize: none;
+  outline: none;
+  min-height: 4.5rem;
+}
+.ios-textarea::placeholder, .ios-input::placeholder { color: var(--ui-text-muted); opacity: .7; }
+
+/* Cells inside sheets sit one level higher (dark: #2c2c2e on #1c1c1e, like iOS) */
+:root { --sheet-cell: #ffffff; }
+.dark { --sheet-cell: #2c2c2e; }
+.sheet .ios-list, .sheet .ios-row { background: var(--sheet-cell); }
+.dark .sheet button.ios-row:active { background: #3a3a3c; }
+
+/* Floating tab bar glass */
+:root { --tab-glass: rgba(255, 255, 255, 0.72); --tab-edge: rgba(255, 255, 255, 0.8); --tab-pill: rgba(120, 120, 128, 0.16); }
+.dark { --tab-glass: rgba(36, 36, 38, 0.72); --tab-edge: rgba(255, 255, 255, 0.1); --tab-pill: rgba(120, 120, 128, 0.32); }
+
+/* ----- Health-style layer */
+
+/*
+ * Category colors (text-safe): light on #fff / dark on #1c1c1e
+ * feed  #248a3d 4.5:1 / #30d158 9.0:1
+ * shed  #5856d6 5.6:1 / #7d7aff 5.4:1
+ * grow  #c93400 5.2:1 / #ff9f0a 8.3:1
+ * care  #0a66d6 5.4:1 / #409cff 6.4:1
+ */
+:root {
+  --c-feed: #248a3d;
+  --c-shed: #5856d6;
+  --c-grow: #c93400;
+  --c-care: #0a66d6;
+  --chart-muted: #d1d1d6;
+  --card-radius: 1.375rem;
+}
+.dark {
+  --c-feed: #30d158;
+  --c-shed: #7d7aff;
+  --c-grow: #ff9f0a;
+  --c-care: #409cff;
+  --chart-muted: #3a3a3c;
+}
+
+/* Corn snake wash: saddle orange → cream → terrarium moss, fading into the grouped background */
+.hero-wash {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 26rem;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(255, 140, 90, 0.55), transparent 60%),
+    radial-gradient(90% 80% at 100% 10%, rgba(140, 190, 110, 0.5), transparent 60%),
+    radial-gradient(80% 70% at 50% 0%, rgba(255, 205, 150, 0.6), transparent 70%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent);
+}
+.dark .hero-wash {
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(200, 90, 50, 0.45), transparent 60%),
+    radial-gradient(90% 80% at 100% 10%, rgba(70, 120, 60, 0.45), transparent 60%),
+    radial-gradient(80% 70% at 50% 0%, rgba(150, 100, 60, 0.35), transparent 70%);
+}
+
+.h-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: var(--ui-bg-muted);
+  border-radius: var(--card-radius);
+  padding: 0.875rem 1rem 1rem;
+}
+a.h-card:active, button.h-card:active { background: var(--ui-bg-elevated); }
+
+.h-section {
+  font-size: 1.375rem; /* title2 */
+  font-weight: 700;
+  padding: 0 0.25rem;
+  margin: 1.75rem 0 0.75rem;
+}
+
+.big-num {
+  font-size: 2.125rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.big-unit {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+  margin-left: 0.25rem;
+}
+
+.pill-btn {
+  width: 100%;
+  min-height: 3rem;
+  border-radius: 999px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.pill-btn:active { opacity: 0.7; }
+.pill-tint {
+  color: var(--pill-c);
+  background: color-mix(in srgb, var(--pill-c) 13%, transparent);
+}
+.pill-fill { background: var(--c-feed); color: #fff; }
+.dark .pill-fill { color: #000; }
+:root { --tab-active: #0a66d6; }
+.dark { --tab-active: #409cff; }

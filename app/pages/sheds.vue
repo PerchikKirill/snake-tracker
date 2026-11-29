@@ -6,21 +6,18 @@ const confirm = useConfirm()
 const toast = useToast()
 const open = ref(false)
 const editing = ref<Shedding | null>(null)
-
 const startOpen = ref(false)
 const startDate = ref('')
 
 function edit(s: Shedding) { editing.value = s; open.value = true }
 
 async function remove(s: Shedding) {
-  const linked = store.measurements.value.filter(m => m.sheddingId === s.id).length
-  const ok = await confirm.ask({
-    title: s.endDate ? 'Удалить запись о линьке?' : 'Отменить начатую линьку?',
-    description: `Начало: ${fmtDate(s.startDate)}.${linked ? ` Привязка будет снята с ${linked} измер.` : ''}`,
-    confirmLabel: s.endDate ? 'Удалить' : 'Отменить линьку',
+  const active = !s.endDate
+  if (await confirm.ask({
+    title: active ? 'Отменить начатую линьку? Привязка измерений будет снята.' : 'Удалить запись о линьке? Привязка измерений будет снята.',
+    confirmLabel: active ? 'Отменить линьку' : 'Удалить линьку',
     danger: true
-  })
-  if (ok) await store.removeShed(s.id)
+  })) await store.removeShed(s.id)
 }
 
 function openStart() {
@@ -38,55 +35,50 @@ async function start() {
 
 const avg = computed(() => {
   const done = store.sheds.value.filter(s => s.endDate)
-  if (done.length < 2) return null
-  return Math.round(done.reduce((a, s) => a + shedDurationDays(s), 0) / done.length)
+  return done.length >= 2 ? Math.round(done.reduce((a, s) => a + shedDurationDays(s), 0) / done.length) : null
 })
 </script>
 
 <template>
-  <div class="space-y-3">
-    <PageHeader title="Линька" :subtitle="avg !== null ? `В среднем ${daysWord(avg)}` : undefined">
-      <UButton v-if="!store.activeShed.value" icon="i-lucide-plus" size="xl" aria-label="Начать линьку" @click="openStart" />
+  <div>
+    <PageHeader title="Линька" :back="{ to: '/browse', label: 'Назад' }">
+      <NavIconButton v-if="!store.activeShed.value" icon="i-ph-plus-bold" label="Началась линька" @click="openStart" />
     </PageHeader>
 
-    <UAlert
-      v-if="store.activeShed.value" color="info" variant="subtle" icon="i-lucide-sparkles"
-      title="Линька идёт"
-      :description="`С ${fmtDate(store.activeShed.value.startDate)}. Завершите её на главном экране, когда змея сбросит кожу.`"
-    />
-
-    <EmptyState v-if="!store.sheds.value.length" icon="i-lucide-sparkles" text="Линек пока не было">
-      <UButton label="Началась линька" icon="i-lucide-plus" @click="openStart" />
+    <EmptyState v-if="!store.sheds.value.length" icon="i-ph-sparkle-fill" title="Линек пока не было" text="Отметьте начало, когда глаза помутнеют.">
+      <UButton label="Началась линька" variant="soft" size="lg" @click="openStart" />
     </EmptyState>
 
-    <ul v-else class="card divide-y divide-default overflow-hidden">
-      <li v-for="s in store.shedsSorted.value" :key="s.id" class="flex items-center gap-3 p-4">
-        <button class="flex-1 min-w-0 text-left" @click="edit(s)">
-          <div class="flex items-center gap-2">
-            <p class="font-semibold">{{ fmtDate(s.startDate) }} – {{ s.endDate ? fmtDate(s.endDate) : '…' }}</p>
-            <UBadge v-if="!s.endDate" color="info" variant="soft">идёт</UBadge>
+    <template v-else>
+      <div class="ios-list">
+        <SwipeRow
+          v-for="s in store.shedsSorted.value" :key="s.id" :action-label="s.endDate ? 'Удалить' : 'Отменить'"
+          @open="edit(s)" @action="remove(s)"
+        >
+          <span class="size-2.5 rounded-full shrink-0" :class="s.endDate ? 'bg-[var(--ui-bg-accented)]' : 'bg-[var(--c-shed)]'" />
+          <div class="min-w-0">
+            <p>{{ fmtDate(s.startDate) }} – {{ s.endDate ? fmtDate(s.endDate) : 'идёт' }}</p>
+            <p class="text-[0.9375rem] text-muted truncate">
+              {{ daysWord(shedDurationDays(s, store.now.value)) }}<template v-if="s.plannedFeedingAtStart"> · план. кормление {{ fmtDate(s.plannedFeedingAtStart) }}</template><template v-if="s.notes"> · {{ s.notes }}</template>
+            </p>
           </div>
-          <p class="text-sm text-muted">
-            {{ s.endDate ? 'Длилась' : 'Идёт' }} {{ daysWord(shedDurationDays(s, store.now.value)) }}
-            <template v-if="s.plannedFeedingAtStart"> · план. кормление было {{ fmtDate(s.plannedFeedingAtStart) }}</template>
-          </p>
-          <p v-if="s.notes" class="text-sm text-muted truncate">{{ s.notes }}</p>
-        </button>
-        <UButton :icon="s.endDate ? 'i-lucide-trash-2' : 'i-lucide-undo-2'" color="neutral" variant="ghost" size="lg" :aria-label="s.endDate ? 'Удалить' : 'Отменить'" @click="remove(s)" />
-      </li>
-    </ul>
+        </SwipeRow>
+      </div>
+      <p class="ios-footer">
+        <template v-if="store.activeShed.value">Линька идёт. Завершите её на экране «Сегодня». </template>
+        <template v-if="avg !== null">В среднем линька длится {{ daysWord(avg) }}.</template>
+      </p>
+    </template>
 
     <ShedModal v-model:open="open" :shed="editing" />
 
-    <UModal v-model:open="startOpen" title="Началась линька">
-      <template #body>
-        <UFormField label="Дата и время начала">
-          <UInput v-model="startDate" type="datetime-local" size="xl" class="w-full" />
-        </UFormField>
-      </template>
-      <template #footer>
-        <UButton size="xl" block color="info" label="Начать линьку" :disabled="!startDate" @click="start" />
-      </template>
-    </UModal>
+    <AppSheet v-model:open="startOpen" title="Началась линька" done-label="Начать" :done-disabled="!startDate" @done="start">
+      <div class="ios-list">
+        <label class="ios-row">
+          <span>Начало</span>
+          <input v-model="startDate" type="datetime-local" class="ios-input ml-auto">
+        </label>
+      </div>
+    </AppSheet>
   </div>
 </template>

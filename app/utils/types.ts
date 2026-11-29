@@ -55,6 +55,14 @@ export interface AppEvent {
   description: string
 }
 
+/** Device-local export reminder state (not part of the backup file). */
+export interface BackupState {
+  /** ISO datetime of the last successful export */
+  lastExportAt: string | null
+  /** ISO datetime until which the monthly reminder is snoozed */
+  snoozedUntil: string | null
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   feedingIntervalDays: 14,
   reminderPreferences: { dayBefore: true, dayOf: true, shedEnded: true },

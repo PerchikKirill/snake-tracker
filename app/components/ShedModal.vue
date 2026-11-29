@@ -5,6 +5,7 @@ const props = defineProps<{ shed: Shedding | null }>()
 const open = defineModel<boolean>('open', { default: false })
 const store = useSnakeStore()
 const toast = useToast()
+const confirm = useConfirm()
 
 const start = ref('')
 const end = ref('')
@@ -19,9 +20,9 @@ watch(open, (v) => {
 }, { immediate: true })
 
 const err = computed(() => {
-  if (!start.value) return 'Укажите дату начала'
-  if (end.value && new Date(end.value) < new Date(start.value)) return 'Окончание раньше начала'
-  if (!end.value && store.sheds.value.some(s => s.id !== props.shed?.id && !s.endDate)) return 'Уже есть активная линька — укажите дату окончания'
+  if (!start.value) return 'Укажите дату начала.'
+  if (end.value && new Date(end.value) < new Date(start.value)) return 'Окончание раньше начала.'
+  if (!end.value && store.sheds.value.some(s => s.id !== props.shed?.id && !s.endDate)) return 'Уже идёт другая линька — укажите дату окончания.'
   return null
 })
 
@@ -29,12 +30,7 @@ async function save() {
   if (!props.shed || err.value) return
   saving.value = true
   try {
-    await store.saveShed({
-      ...props.shed,
-      startDate: fromLocalInput(start.value),
-      endDate: end.value ? fromLocalInput(end.value) : null,
-      notes: notes.value.trim()
-    })
+    await store.saveShed({ ...props.shed, startDate: fromLocalInput(start.value), endDate: end.value ? fromLocalInput(end.value) : null, notes: notes.value.trim() })
     open.value = false
   } catch (e) {
     toast.add({ title: (e as Error).message, color: 'error' })
@@ -42,29 +38,48 @@ async function save() {
     saving.value = false
   }
 }
+
+async function remove() {
+  if (!props.shed) return
+  const active = !props.shed.endDate
+  if (await confirm.ask({
+    title: active ? 'Отменить начатую линьку?' : 'Удалить запись о линьке?',
+    description: 'Привязка измерений к этой линьке будет снята.',
+    confirmLabel: active ? 'Отменить линьку' : 'Удалить линьку',
+    danger: true
+  })) {
+    await store.removeShed(props.shed.id)
+    open.value = false
+  }
+}
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Линька">
-    <template #body>
-      <div class="space-y-4">
-        <UFormField label="Начало">
-          <UInput v-model="start" type="datetime-local" size="xl" class="w-full" />
-        </UFormField>
-        <UFormField label="Окончание" hint="пусто — линька идёт">
-          <div class="flex gap-2">
-            <UInput v-model="end" type="datetime-local" size="xl" class="flex-1" />
-            <UButton v-if="end" icon="i-lucide-x" color="neutral" variant="soft" size="xl" aria-label="Очистить" @click="end = ''" />
-          </div>
-        </UFormField>
-        <UFormField label="Примечание" hint="необязательно">
-          <UTextarea v-model="notes" :rows="2" autoresize size="xl" class="w-full" placeholder="Например: глаза помутнели, сбросил целиком" />
-        </UFormField>
-        <p v-if="err" class="text-sm text-error">{{ err }}</p>
+  <AppSheet v-model:open="open" title="Линька" :done-disabled="!!err" :loading="saving" @done="save">
+    <section>
+      <div class="ios-list">
+        <label class="ios-row">
+          <span>Начало</span>
+          <input v-model="start" type="datetime-local" class="ios-input ml-auto">
+        </label>
+        <label class="ios-row">
+          <span>Окончание</span>
+          <input v-model="end" type="datetime-local" class="ios-input ml-auto" :class="{ 'opacity-60': !end }">
+        </label>
+        <button v-if="end" class="ios-row text-primary" @click="end = ''">Линька ещё идёт</button>
       </div>
-    </template>
-    <template #footer>
-      <UButton size="xl" block :loading="saving" :disabled="!!err" icon="i-lucide-check" label="Сохранить" @click="save" />
-    </template>
-  </UModal>
+      <p class="ios-footer" :class="{ 'text-[var(--destructive)]': err }">{{ err ?? 'Пустое окончание — линька продолжается.' }}</p>
+    </section>
+    <section>
+      <p class="ios-header">Примечание</p>
+      <div class="ios-list px-4 py-3">
+        <textarea v-model="notes" rows="3" class="ios-textarea" placeholder="Например: глаза помутнели, кожа сошла целиком" />
+      </div>
+    </section>
+    <div class="ios-list">
+      <button class="ios-row justify-center text-[var(--destructive)]" @click="remove">
+        {{ shed && !shed.endDate ? 'Отменить линьку' : 'Удалить линьку' }}
+      </button>
+    </div>
+  </AppSheet>
 </template>

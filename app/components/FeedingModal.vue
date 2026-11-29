@@ -5,6 +5,7 @@ const props = defineProps<{ feeding?: Feeding | null }>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ saved: [Feeding] }>()
 const store = useSnakeStore()
+const confirm = useConfirm()
 
 const date = ref('')
 const notes = ref('')
@@ -31,22 +32,37 @@ async function save() {
     saving.value = false
   }
 }
+
+async function remove() {
+  if (!props.feeding) return
+  if (await confirm.ask({ title: 'Удалить кормление?', description: 'Следующая дата будет пересчитана.', confirmLabel: 'Удалить кормление', danger: true })) {
+    await store.removeFeeding(props.feeding.id)
+    open.value = false
+  }
+}
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="feeding ? 'Изменить кормление' : 'Кормление'">
-    <template #body>
-      <div class="space-y-4">
-        <UFormField label="Дата и время" :hint="future ? 'в будущем' : undefined">
-          <UInput v-model="date" type="datetime-local" size="xl" class="w-full" />
-        </UFormField>
-        <UFormField label="Примечание" hint="необязательно">
-          <UTextarea v-model="notes" :rows="2" autoresize size="xl" class="w-full" placeholder="Например: мышь-подросток, съел сразу" />
-        </UFormField>
+  <AppSheet v-model:open="open" :title="feeding ? 'Кормление' : 'Новое кормление'" :done-disabled="invalid" :loading="saving" @done="save">
+    <section>
+      <div class="ios-list">
+        <label class="ios-row">
+          <span>Дата</span>
+          <input v-model="date" type="datetime-local" class="ios-input ml-auto">
+        </label>
       </div>
-    </template>
-    <template #footer>
-      <UButton size="xl" block :loading="saving" :disabled="invalid" icon="i-lucide-check" label="Сохранить" @click="save" />
-    </template>
-  </UModal>
+      <p class="ios-footer" :class="{ 'text-warning': future }">
+        {{ future ? 'Дата в будущем — проверьте.' : 'Если забыли отметить вовремя, укажите фактическую дату.' }}
+      </p>
+    </section>
+    <section>
+      <p class="ios-header">Примечание</p>
+      <div class="ios-list px-4 py-3">
+        <textarea v-model="notes" rows="3" class="ios-textarea" placeholder="Например: мышь-подросток, съел сразу" />
+      </div>
+    </section>
+    <div v-if="feeding" class="ios-list">
+      <button class="ios-row justify-center text-[var(--destructive)]" @click="remove">Удалить кормление</button>
+    </div>
+  </AppSheet>
 </template>
