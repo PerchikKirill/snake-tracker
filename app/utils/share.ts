@@ -15,7 +15,16 @@ export async function shareFile(name: string, type: string, content: string): Pr
       // NotAllowedError etc. — fall through to download
     }
   }
-  const url = URL.createObjectURL(file)
+  downloadFile(name, type, content)
+  return 'downloaded'
+}
+
+/**
+ * Opens/downloads a file directly. For .ics, iOS Safari shows its own
+ * "Add to Calendar" preview (the share sheet has no Calendar target).
+ */
+export function downloadFile(name: string, type: string, content: string) {
+  const url = URL.createObjectURL(new File([content], name, { type }))
   const a = document.createElement('a')
   a.href = url
   a.download = name
@@ -23,7 +32,6 @@ export async function shareFile(name: string, type: string, content: string): Pr
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  return 'downloaded'
 }
 
 export function canShareFiles(): boolean {

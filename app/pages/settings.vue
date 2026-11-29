@@ -28,10 +28,8 @@ function setPref(k: keyof typeof prefs.value, v: boolean) {
 
 // ----- calendar reminder (.ics) — works when the app is closed, via iOS Calendar
 const next = computed(() => store.status.value.nextDate)
-function addToCalendar() {
-  if (!next.value) return
-  shareFile(`feeding-${toDateInput(next.value)}.ics`, 'text/calendar', feedingIcs(store.pet.value.name, next.value, prefs.value.dayBefore, prefs.value.dayOf))
-}
+const calendar = useCalendar()
+const addToCalendar = calendar.addNextFeeding
 
 // ----- backup
 const exporting = ref(false)
@@ -128,7 +126,7 @@ onMounted(() => {
       <div class="ios-list">
         <button
           class="ios-row has-icon"
-          :disabled="!next || store.status.value.state === 'shedding' || store.status.value.state === 'postponed'"
+          :disabled="!calendar.available.value"
           @click="addToCalendar"
         >
           <span class="ios-tile bg-[#ff3b30]"><UIcon name="i-ph-calendar-plus-fill" class="size-[1.125rem]" /></span>

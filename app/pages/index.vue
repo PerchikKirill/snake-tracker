@@ -111,9 +111,20 @@ async function submitShed() {
   }
 }
 
+const calendar = useCalendar()
+
+/** After a feeding: offer to put the next one into Calendar (real iOS alerts while the app is closed). */
 function onFed() {
   const next = store.status.value.nextDate
-  toast.add({ title: 'Кормление записано', description: next ? `Следующее — ${fmtDate(next)}` : undefined, color: 'success' })
+  toast.add({
+    title: 'Кормление записано',
+    description: next ? `Следующее — ${fmtDate(next)}. Добавить напоминание в Календарь?` : undefined,
+    color: 'success',
+    duration: 10000,
+    actions: calendar.available.value
+      ? [{ label: 'В Календарь', icon: 'i-ph-calendar-plus-fill', color: 'primary', variant: 'solid', onClick: () => calendar.addNextFeeding() }]
+      : undefined
+  })
 }
 </script>
 
