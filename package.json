@@ -1,0 +1,29 @@
+{
+  "name": "snake-tracker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt generate",
+    "generate": "nuxt generate",
+    "preview": "npx serve .output/public",
+    "postinstall": "nuxt prepare",
+    "test": "vitest run",
+    "icons": "pwa-assets-generator"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "^1.2.161",
+    "@nuxt/ui": "^4.13.1",
+    "chart.js": "^4.6.2",
+    "idb": "^8.0.4",
+    "nuxt": "^4.7.0",
+    "tailwindcss": "^4.3.5",
+    "vue-chartjs": "^5.3.7"
+  },
+  "devDependencies": {
+    "@vite-pwa/assets-generator": "^2.0.0",
+    "@vite-pwa/nuxt": "^2.0.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

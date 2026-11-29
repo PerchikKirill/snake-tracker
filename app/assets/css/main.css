@@ -1,0 +1,50 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@theme static {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+
+  --color-moss-50: #f3f7f1;
+  --color-moss-100: #e2ecdd;
+  --color-moss-200: #c5d9bc;
+  --color-moss-300: #9ebf91;
+  --color-moss-400: #76a066;
+  --color-moss-500: #568448;
+  --color-moss-600: #436a38;
+  --color-moss-700: #36542e;
+  --color-moss-800: #2d4428;
+  --color-moss-900: #263923;
+  --color-moss-950: #121f10;
+}
+
+:root {
+  --ui-bg: #f6f3ec;
+  --ui-bg-elevated: #ece7dc;
+  --ui-radius: 0.75rem;
+}
+
+.dark {
+  --ui-bg: #121511;
+  --ui-bg-muted: #191d17;
+  --ui-bg-elevated: #20251d;
+}
+
+html, body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+body {
+  background: var(--ui-bg);
+}
+
+.safe-top { padding-top: max(env(safe-area-inset-top), 0.75rem); }
+.safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
+
+.card {
+  background: var(--ui-bg-muted);
+  border: 1px solid var(--ui-border);
+  border-radius: 1.25rem;
+}
+.dark .card { background: var(--ui-bg-muted); }
+:root:not(.dark) .card { background: #fffdf8; }
